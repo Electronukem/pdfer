@@ -2,6 +2,10 @@
 
 Converts a PDF into a Word document that looks the same as the PDF, then checks that it does: it renders the `.docx` with Microsoft Word, compares the result with the PDF word by word, and corrects the file until the two match.
 
+![The PDFER window converting a two-page report: the log shows each checking pass, ending with a fidelity score of 99.99](docs/screenshots/converting.gif)
+
+*The app converting one of the sample PDFs (sped up about 4×).*
+
 The output is built the way a person would build it in Word, so editing it behaves normally:
 
 - **Paragraphs.** Each paragraph is one real paragraph, not one text box or line break per line, so typing reflows the text.
