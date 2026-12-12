@@ -663,12 +663,18 @@ def _pdf2docx(word, work, src_pdf, pages, meta, password, log, history):
     from .p2d import tune
 
     base = os.path.join(work, "pdf2docx_clean.docx")
+    from .p2d import fill_missing_fonts, split_merged_columns
+
+    fill_missing_fonts(raw, body_pdf, password)
     naturalize(raw, base, meta, compat15=True, total_pages=len(pages))
-    from .p2d import split_merged_columns
 
     n_split = split_merged_columns(base, pages)
     if n_split:
         log(f"  gave each table row its own cell in {n_split} merged column(s)")
+    from .p2d import fit_pages
+
+    if fit_pages(base, body_pdf, password):
+        log("  fitted overfull pages (ruling lines drawn over tables, fixed-height rows)")
     best = None
     cur = base
     worse = 0
@@ -699,6 +705,7 @@ def _pdf2docx(word, work, src_pdf, pages, meta, password, log, history):
         shutil.copyfile(d, nxt)
         if tune(nxt, sorted(res.out_words, key=lambda w: (w.page, w.base, w.x0)), res) == 0:
             break
+        fit_pages(nxt, body_pdf, password)
         cur = nxt
     return best[1]
 
@@ -709,6 +716,7 @@ def convert(src_pdf, out_docx, report_dir=None, max_iter=6, verify=True, log=pri
     whichever measures better), 'pdf2docx', or 'rebuild'."""
     t0 = time.time()
     src_pdf, out_docx = os.path.abspath(src_pdf), os.path.abspath(out_docx)
+    os.makedirs(os.path.dirname(out_docx), exist_ok=True)
     original_pdf = src_pdf
     log(f"Reading {os.path.basename(src_pdf)}")
     work = tempfile.mkdtemp(prefix="pdfer_")
@@ -757,9 +765,10 @@ def _convert(src_pdf, original_pdf, out_docx, report_dir, max_iter, verify, log,
             _attach_columns(lay)
             writer.write(lay, out_docx, len(pages))
         else:
-            from .p2d import naturalize, run_pdf2docx
+            from .p2d import fill_missing_fonts, naturalize, run_pdf2docx
             raw = os.path.join(work, "raw.docx")
             run_pdf2docx(src_pdf, raw, password=password)
+            fill_missing_fonts(raw, src_pdf, password)
             naturalize(raw, out_docx, meta, total_pages=len(pages))
         log(f"Wrote {out_docx} (not checked)")
         return {"docx": out_docx, "verified": False, "notes": notes}

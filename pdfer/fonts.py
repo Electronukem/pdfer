@@ -24,7 +24,17 @@ ALIASES = {
     "liberationmono": "Courier New", "nimbusmono": "Courier New",
     "symbol": "Symbol", "zapfdingbats": "Wingdings", "dingbats": "Wingdings",
     "carlito": "Calibri", "caladea": "Cambria",
+    # the other standard PostScript fonts and the Windows fonts drawn from the same designs
+    "palatino": "Palatino Linotype", "palatinolinotype": "Palatino Linotype", "urwpalladiol": "Palatino Linotype",
+    "bookman": "Bookman Old Style", "itcbookman": "Bookman Old Style", "urwbookmanl": "Bookman Old Style",
+    "newcenturyschlbk": "Century Schoolbook", "centuryschoolbook": "Century Schoolbook",
+    "newcenturyschoolbook": "Century Schoolbook", "centuryschl": "Century Schoolbook",
+    "avantgarde": "Century Gothic", "itcavantgarde": "Century Gothic", "itcavantgardegothic": "Century Gothic",
+    "zapfchancery": "Monotype Corsiva", "itczapfchancery": "Monotype Corsiva",
 }
+# Acrobat Distiller 2-3 marks subset fonts with six letters glued to the name ("RfmdttPalatino-Roman")
+# instead of the standard "ABCDEF+" prefix.
+GLUED_SUBSET = re.compile(r"^[A-Z][a-z]{5}(?=[A-Z])")
 STYLE_WORDS = ("bolditalic", "boldoblique", "semibold", "demibold", "extrabold", "bold", "black", "heavy",
                "italic", "oblique", "regular", "roman", "book", "medium", "normal", "light")
 
@@ -122,6 +132,8 @@ def resolve(pdf_name: str, flags: int = 0) -> FontInfo:
     """Return the Word font for a PDF font name such as 'ABCDEF+TimesNewRomanPS-BoldMT'."""
     db = _db()
     name = pdf_name.split("+", 1)[-1]
+    if GLUED_SUBSET.match(name) and _norm(name) not in db["ps"] and _norm(re.split(r"[-,]", name)[0]) not in db["family"]:
+        name = GLUED_SUBSET.sub("", name)
     lname = name.lower()
     bold = bool(flags & 16) or any(w in lname for w in ("bold", "black", "heavy", "semibold", "demi"))
     italic = bool(flags & 2) or "italic" in lname or "oblique" in lname

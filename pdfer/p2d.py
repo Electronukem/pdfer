@@ -15,11 +15,60 @@ W_RPR = qn("w:rPr")
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 
 
+def _visible_text_blocks(self, **settings):
+    """Replacement for pdf2docx's RawPageFitz._preprocess_text.
+
+    pdf2docx drops a whole text block when any hidden span (render mode 3) overlaps one of its spans
+    in the same font. Old Distiller files draw invisible runs of spaces inside body paragraphs, so
+    every such paragraph vanished. Here only the hidden spans themselves are removed."""
+    import pymupdf
+
+    if settings.get("ocr") == 1:
+        raise SystemExit("OCR feature is planned but not implemented yet.")
+    raw = self.page_engine.get_text(
+        "rawdict", flags=pymupdf.TEXT_MEDIABOX_CLIP | pymupdf.TEXT_CID_FOR_UNKNOWN_UNICODE,
+        sort=settings.get("sort"))
+    try:
+        hidden = [(s["font"], s["bbox"]) for s in self.page_engine.get_texttrace() if s["type"] == 3]
+    except SystemError:
+        hidden = []
+
+    def is_hidden(span):
+        if span.get("alpha", 255) == 0:
+            return True
+        x0, y0, x1, y1 = span["bbox"]
+        for font, (a0, b0, a1, b1) in hidden:
+            if font == span["font"] and abs(a0 - x0) < 0.5 and abs(b0 - y0) < 0.5 \
+                    and abs(a1 - x1) < 0.5 and abs(b1 - y1) < 0.5:
+                return True
+        return False
+
+    want_hidden = settings.get("ocr") == 2
+    blocks = []
+    for block in raw.get("blocks", []):
+        if block.get("type", 0) != 0:
+            blocks.append(block)
+            continue
+        lines = []
+        for line in block["lines"]:
+            spans = [s for s in line["spans"] if is_hidden(s) == want_hidden]
+            if spans:
+                line["spans"] = spans
+                lines.append(line)
+        if lines:
+            block["lines"] = lines
+            blocks.append(block)
+    return blocks
+
+
 def run_pdf2docx(src_pdf, out_docx, password=None, **settings):
     """Convert with pdf2docx. Its progress logging is silenced."""
     from pdf2docx import Converter
+    from pdf2docx.page.RawPageFitz import RawPageFitz
 
     logging.disable(logging.WARNING)
+    original = RawPageFitz._preprocess_text
+    RawPageFitz._preprocess_text = _visible_text_blocks
     try:
         cv = Converter(src_pdf, password=password)
         try:
@@ -27,6 +76,7 @@ def run_pdf2docx(src_pdf, out_docx, password=None, **settings):
         finally:
             cv.close()
     finally:
+        RawPageFitz._preprocess_text = original
         logging.disable(logging.NOTSET)
     return out_docx
 
@@ -198,23 +248,54 @@ def _fix_scripts(root, default_size):
     at the surrounding text size, as Word does when you type one."""
     import re
     mark = re.compile(r"[\d\*\u2020\u2021\u00a7]{1,3}")
+    letter = re.compile(r"[a-z]")
     for p in root.iter(qn("w:p")):
         runs = [r for r in p if r.tag == qn("w:r") and _run_text(r)]
         for i, r in enumerate(runs):
             t = _run_text(r)
-            if not mark.fullmatch(t.strip()) or t != t.strip():
+            core = t.rstrip()
+            if core != core.lstrip():
+                continue
+            attached = i > 0 and _run_text(runs[i - 1])[-1:] not in ("", " ", "\t")
+            if not (mark.fullmatch(core) or (attached and letter.fullmatch(core))):
                 continue
             size = _run_size(r, default_size)
             nb = None
-            if i > 0 and not _run_text(runs[i - 1]).endswith(" "):
+            if attached:
                 nb = runs[i - 1]
             elif i + 1 < len(runs):
                 nb = runs[i + 1]
             if nb is None:
                 continue
             nsize = _run_size(nb, default_size)
-            if size > 0.78 * nsize:
+            # a mark glued to the next word ("3Ibid.") is a footnote number even when only a little smaller
+            leading = (not attached and i == 0 and core == t and mark.fullmatch(core)
+                       and _run_text(nb)[:1].isalpha())
+            if size > (0.85 if attached else 0.92 if leading else 0.78) * nsize:
                 continue
+            if r.find(W_RPR) is not None and r.find(W_RPR).find(qn("w:vertAlign")) is not None:
+                continue
+            if core != t:
+                # keep the space after the mark at normal size, in its own run
+                tail = copy.deepcopy(r)
+                for e in list(tail):
+                    if e.tag not in (W_RPR, W_T):
+                        tail.remove(e)
+                ts = list(tail.iter(W_T))
+                for e in ts[1:]:
+                    e.getparent().remove(e)
+                ts[0].text = t[len(core):]
+                ts[0].set(XML_SPACE, "preserve")
+                trpr = tail.find(W_RPR)
+                for tag in ("w:sz", "w:szCs"):
+                    e = trpr.find(qn(tag)) if trpr is not None else None
+                    if e is not None:
+                        e.set(qn("w:val"), str(nsize))
+                wts = list(r.iter(W_T))
+                for e in wts[1:]:
+                    e.getparent().remove(e)
+                wts[0].text = core
+                r.addnext(tail)
             rpr = r.find(W_RPR)
             if rpr is None:
                 rpr = r.makeelement(W_RPR, {})
@@ -461,6 +542,22 @@ def _spacing_el(p):
     return ppr.find(qn("w:spacing"))
 
 
+def _page_map(res):
+    """Word page -> the PDF page it shows. A PDF page that overflows in Word pushes every later page
+    back by one; pairing pages by the words they hold lets the later pages be corrected in the same
+    pass. Only the first Word page of each PDF page is paired (overflow pages are not)."""
+    from collections import Counter as _C
+
+    votes = {}
+    for m in res.matches:
+        votes.setdefault(m.out.page, _C())[m.src.page] += 1
+    first = {}
+    for op in sorted(votes):
+        spg = votes[op].most_common(1)[0][0]
+        first.setdefault(spg, op)
+    return {op: spg for spg, op in first.items()}
+
+
 def tune(docx_path, out_pdf_words, res, scale_limit=0.6):
     """Correct line spacing and space-before of pdf2docx paragraphs from one Word rendering.
     Returns the number of paragraphs changed."""
@@ -493,6 +590,7 @@ def tune(docx_path, out_pdf_words, res, scale_limit=0.6):
         if pi is not None and sw is not None:
             per.setdefault(pi, []).append((sw, w))
     changed = 0
+    pmap = _page_map(res)
     sections = list(doc.sections)
     sec_of, _ = _section_of_paragraphs(doc)
     prev_last = None   # (page, dy) of the previous measured paragraph's last line
@@ -510,7 +608,7 @@ def tune(docx_path, out_pdf_words, res, scale_limit=0.6):
         dys = [statistics.median(sw_ow[1].base - sw_ow[0].base for sw_ow in rows[k]) for k in keys]
         srcb = [statistics.median(sw.base for sw, _ in rows[k]) for k in keys]
         page = (op, spg)
-        same_page = op == spg
+        same_page = pmap.get(op) == spg
         sp = _spacing_el(p)
         # line pitch
         if len(keys) >= 3 and sp is not None and sp.get(qn("w:line")):
@@ -549,6 +647,14 @@ def tune(docx_path, out_pdf_words, res, scale_limit=0.6):
             if abs(delta) > 0.3:
                 before = int(sp.get(qn("w:before")) or 0)
                 sp.set(qn("w:before"), str(max(0, int(round(before - 0.7 * delta * 20)))))
+                changed += 1
+        elif (sp is not None and op not in pmap and pmap.get(op - 1) == spg and prev_last is not None
+              and prev_last[0] == (op - 1, spg)):
+            # first paragraph pushed onto an overflow page: its position can't be measured there,
+            # so take space off above it until it is back on its page
+            before = int(sp.get(qn("w:before")) or 0)
+            if before > 0:
+                sp.set(qn("w:before"), str(max(0, before - max(120, before // 6))))
                 changed += 1
         prev_last = (page, dys[-1])
     changed += _fit_table_rows(table_prev, cell_first)
@@ -728,6 +834,7 @@ def _global_offsets(doc, res, per, paras):
     from docx.shared import Pt
 
     changed = 0
+    pmap = _page_map(res)
     sections = list(doc.sections)
     sec0 = sections[0]
     H = sec0.page_height.pt if sec0.page_height is not None else None
@@ -736,8 +843,8 @@ def _global_offsets(doc, res, per, paras):
     hb_old = old_hd + sum(_para_height(p) for p in hdr_paras) if hdr_paras else 0.0
     new_hd = old_hd
     if H:
-        head = [m for m in res.matches if m.same_page and m.src.base < 0.05 * H]
-        foot = [m for m in res.matches if m.same_page and m.src.base > 0.95 * H]
+        head = [m for m in res.matches if pmap.get(m.out.page) == m.src.page and m.src.base < 0.05 * H]
+        foot = [m for m in res.matches if pmap.get(m.out.page) == m.src.page and m.src.base > 0.95 * H]
         if head:
             dy = statistics.median(m.dy for m in head)
             dx = statistics.median(m.dx for m in head)
@@ -776,7 +883,7 @@ def _global_offsets(doc, res, per, paras):
     for si, pis in by_sec.items():
         if si >= len(sections) or not starts_page[si] or sections[si].top_margin is None:
             continue
-        pairs = [pr for pi in pis for pr in per[pi] if pr[0].page == pr[1].page and
+        pairs = [pr for pi in pis for pr in per[pi] if pmap.get(pr[1].page) == pr[0].page and
                  (H is None or 0.05 * H <= pr[0].base <= 0.95 * H)]
         if not pairs:
             continue
@@ -1258,3 +1365,314 @@ def _split_one(span, col, rows_by_page, norm):
             p.append(r)
         tc.append(p)
     return True
+
+
+# ------------------------------------------------------------------ pages that overflow
+
+def _has_text(el):
+    return any((t.text or "").strip() for t in el.iter(W_T))
+
+
+def _tbl_width(tbl):
+    grid = tbl.find(qn("w:tblGrid"))
+    return sum(float(g.get(qn("w:w")) or 0) for g in grid) / 20 if grid is not None else 0.0
+
+
+def _exact_rows(tbl):
+    """Exact row heights (pt) of a table, or None if any row's height is not fixed."""
+    out = []
+    for tr in tbl.findall(qn("w:tr")):
+        h = _row_height_el(tr)
+        if h is None or h.get(qn("w:hRule")) != "exact":
+            return None
+        out.append((h, float(h.get(qn("w:val"))) / 20))
+    return out
+
+
+def _exact_para_height(p):
+    """Height of an empty paragraph with exact line spacing, or None if it can't be known exactly."""
+    if _has_text(p) or p.find(".//" + qn("w:drawing")) is not None:
+        return None
+    ppr = p.find(qn("w:pPr"))
+    sp = ppr.find(qn("w:spacing")) if ppr is not None else None
+    if sp is None or sp.get(qn("w:lineRule")) != "exact":
+        return None
+    return (int(float(sp.get(qn("w:line")) or 0)) + int(float(sp.get(qn("w:before")) or 0)) +
+            int(float(sp.get(qn("w:after")) or 0))) / 20
+
+
+_PPR_ORDER = ["pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr",
+              "suppressLineNumbers", "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap",
+              "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd",
+              "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc",
+              "textDirection", "textAlignment", "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr",
+              "sectPr", "pPrChange"]
+
+
+def _insert_ppr_child(ppr, el):
+    """Insert a pPr child in schema order."""
+    name = el.tag.split("}")[1]
+    pos = _PPR_ORDER.index(name)
+    for child in ppr:
+        cname = child.tag.split("}")[1]
+        if cname in _PPR_ORDER and _PPR_ORDER.index(cname) > pos:
+            child.addprevious(el)
+            return
+    ppr.append(el)
+
+
+def _is_overlay_table(tbl, flow_top, flow_bottom, drawings, left_margin):
+    """pdf2docx sometimes builds ruling lines drawn over a table a second time, as a table with borders
+    and no text placed after it. Word then needs room for both. True when this text-free table's lines
+    sit on the page where the table before it already is (flow_top..flow_bottom)."""
+    rows = _exact_rows(tbl)
+    if not rows:
+        return False
+    height = sum(h for _, h in rows)
+    tp = tbl.find(qn("w:tblPr"))
+    ind_el = tp.find(qn("w:tblInd")) if tp is not None else None
+    ind = float(ind_el.get(qn("w:w")) or 0) / 20 if ind_el is not None else 0.0
+    x0 = left_margin + ind
+    x1 = x0 + _tbl_width(tbl)
+    tops, bottoms = [], []
+    for d in drawings:
+        if d[0] >= x0 - 2 and d[2] <= x1 + 2:
+            tops.append(d[1])
+            bottoms.append(d[3])
+    if not tops:
+        return False
+    y0, y1 = min(tops), max(bottoms)
+    if abs((y1 - y0) - height) > 0.05 * height + 2:
+        return False
+    overlap = min(y1, flow_bottom) - max(y0, flow_top)
+    return overlap > 0.5 * height
+
+
+def _set_exact(p, twips):
+    sp = p.find(qn("w:pPr")).find(qn("w:spacing"))
+    sp.set(qn("w:line"), str(max(1, int(twips))))
+    sp.set(qn("w:before"), "0")
+    sp.set(qn("w:after"), "0")
+
+
+def _take_room(els, rows, over):
+    """Free `over` points on a page of fixed-height content, from empty spacer paragraphs first, so no
+    text is cut off. Returns the number of changes."""
+    changed = 0
+    tables = [i for i, el in enumerate(els) if el.tag == qn("w:tbl")]
+    last_tbl = tables[-1] if tables else -1
+    # 1. empty spacers after the last table (the section's own paragraph mark stays)
+    for el in list(els[last_tbl + 1:-1]):
+        if over <= 0:
+            break
+        h = _exact_para_height(el)
+        if h is not None:
+            el.getparent().remove(el)
+            els.remove(el)
+            over -= h
+            changed += 1
+    # 2. empty spacers above the first table
+    for el in els[:tables[0]] if tables else []:
+        if over <= 0:
+            break
+        h = _exact_para_height(el)
+        if h is not None and h > 0.1:
+            cut = min(h - 0.05, over)
+            _set_exact(el, round((h - cut) * 20))
+            over -= cut
+            changed += 1
+    if over <= 0:
+        return changed
+    # 3. the tallest fixed row: move its content up by shrinking the empty spacers at the top of its
+    #    cells, and shorten the row by the same amount
+    el_h, h = max(rows, key=lambda r: r[1])
+    tr = el_h.getparent().getparent()
+    room_in_cells = None
+    for tc in tr.findall(qn("w:tc")):
+        free = 0.0
+        for child in tc:
+            if child.tag != qn("w:p"):
+                break
+            ph = _exact_para_height(child)
+            if ph is None:
+                break
+            free += ph - 0.05
+        if _has_text(tc) or tc.find(".//" + qn("w:tbl")) is not None:
+            room_in_cells = free if room_in_cells is None else min(room_in_cells, free)
+    shift = min(over, room_in_cells or 0.0)
+    if shift > 0:
+        for tc in tr.findall(qn("w:tc")):
+            left = shift
+            for child in list(tc):
+                if child.tag != qn("w:p") or left <= 0:
+                    break
+                ph = _exact_para_height(child)
+                if ph is None:
+                    break
+                cut = min(ph - 0.05, left)
+                _set_exact(child, round((ph - cut) * 20))
+                left -= cut
+    # 4. whatever is still over comes off the row (only small amounts)
+    cut = shift + max(0.0, over - shift) if over - shift <= 0.03 * h else shift
+    if cut > 0:
+        el_h.set(qn("w:val"), str(int((h - cut) * 20)))
+        changed += 1
+    return changed
+
+
+def fit_pages(docx_path, src_pdf, password=None):
+    """Keep each PDF page on one Word page. pdf2docx gives every page its own section; a page whose
+    content is fixed-height (a table with exact rows, spacer paragraphs) can still overflow, because
+    Word moves the body's bottom up when the footer reaches above the bottom margin. Returns the
+    number of changes."""
+    import pymupdf
+
+    with pymupdf.open(src_pdf) as pdf:
+        if pdf.needs_pass:
+            pdf.authenticate(password or "")
+        drawings = [[tuple(d["rect"]) for d in pg.get_drawings()] for pg in pdf]
+    doc = Document(docx_path)
+    body = doc.element.body
+    sections = list(doc.sections)
+    groups, cur = [], []
+    for el in body:
+        if el.tag == qn("w:sectPr"):
+            continue
+        cur.append(el)
+        if el.tag == qn("w:p") and el.find(qn("w:pPr") + "/" + qn("w:sectPr")) is not None:
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    if len(groups) != len(sections) or len(groups) != len(drawings):
+        return 0
+    changed = 0
+    for si, (els, sec) in enumerate(zip(groups, sections)):
+        if sec.page_height is None or sec.top_margin is None or sec.bottom_margin is None:
+            continue
+        left = sec.left_margin.pt if sec.left_margin is not None else 72.0
+        y, prev = sec.top_margin.pt, None
+        for el in list(els):
+            if el.tag == qn("w:p"):
+                h = _exact_para_height(el)
+                y = y + h if h is not None else None
+                continue
+            if el.tag != qn("w:tbl") or y is None:
+                continue
+            rows = _exact_rows(el)
+            if rows is None:
+                y, prev = None, None
+                continue
+            h = sum(r[1] for r in rows)
+            if prev is not None and not _has_text(el) and _is_overlay_table(el, prev[0], prev[1], drawings[si], left):
+                el.getparent().remove(el)
+                els.remove(el)
+                changed += 1
+                continue
+            prev = (y, y + h)
+            y += h
+        # the room Word really gives the body on this page
+        hdr = [p for p in sec.header._element.iter(qn("w:p"))] if sec.header_distance is not None else []
+        ftr = [p for p in sec.footer._element.iter(qn("w:p"))] if sec.footer_distance is not None else []
+        top = max(sec.top_margin.pt, sec.header_distance.pt + sum(_para_height(p) for p in hdr)
+                  if hdr and _has_text(sec.header._element) else 0.0)
+        bottom = max(sec.bottom_margin.pt, sec.footer_distance.pt + sum(_para_height(p) for p in ftr)
+                     if ftr and _has_text(sec.footer._element) else 0.0)
+        room = sec.page_height.pt - top - bottom
+        empties = [el for el in els if el.tag == qn("w:p") and _exact_para_height(el) is None
+                   and not _has_text(el) and el.find(".//" + qn("w:drawing")) is None]
+        fixed = all(el in empties or (el.tag == qn("w:p") and _exact_para_height(el) is not None) or
+                    (el.tag == qn("w:tbl") and (_exact_rows(el) is not None or
+                                                el.find(qn("w:tblPr") + "/" + qn("w:tblpPr")) is not None))
+                    for el in els)
+        if fixed and empties and any(el.tag == qn("w:tbl") for el in els):
+            for el in empties:          # an empty paragraph mark only needs a sliver of height
+                ppr = el.find(qn("w:pPr"))
+                if ppr is None:
+                    ppr = el.makeelement(qn("w:pPr"), {})
+                    el.insert(0, ppr)
+                sp = ppr.find(qn("w:spacing"))
+                if sp is None:
+                    sp = ppr.makeelement(qn("w:spacing"), {})
+                    _insert_ppr_child(ppr, sp)
+                sp.set(qn("w:before"), "0")
+                sp.set(qn("w:after"), "0")
+                sp.set(qn("w:line"), "20")
+                sp.set(qn("w:lineRule"), "exact")
+                changed += 1
+        used, rows = 0.0, []
+        for el in els:
+            if el.tag == qn("w:tbl"):
+                tp = el.find(qn("w:tblPr"))
+                if tp is not None and tp.find(qn("w:tblpPr")) is not None:
+                    continue
+                r = _exact_rows(el)
+                if r is None:
+                    used = None
+                    break
+                rows.extend(r)
+                used += sum(h for _, h in r) + 1.0       # borders
+            elif el.tag == qn("w:p"):
+                h = _exact_para_height(el)
+                if h is None:
+                    used = None
+                    break
+                used += h
+        if used is None or not rows:
+            continue
+        over = used - room + 2.0
+        if over <= 0:
+            continue
+        changed += _take_room(els, rows, over)
+    if changed:
+        doc.save(docx_path)
+    return changed
+
+
+def fill_missing_fonts(docx_path, src_pdf, password=None):
+    """pdf2docx writes an empty font name for some text (rotated table cells), so Word shows it in the
+    Normal font. Look each such run's words up in the PDF and use the font they are drawn in there."""
+    import re
+
+    import pymupdf
+
+    from . import fonts
+
+    doc = Document(docx_path)
+    runs = [rf for rf in doc.element.body.iter(qn("w:rFonts")) if not (rf.get(qn("w:ascii")) or rf.get(qn("w:hAnsi")))
+            and rf.getparent().getparent().tag == qn("w:r")]
+    if not runs:
+        return 0
+    votes, phrases = {}, {}
+    with pymupdf.open(src_pdf) as pdf:
+        if pdf.needs_pass:
+            pdf.authenticate(password or "")
+        for page in pdf:
+            for b in page.get_text("dict")["blocks"]:
+                for ln in b.get("lines", []):
+                    for sp in ln["spans"]:
+                        phrases.setdefault(" ".join(sp["text"].split()), Counter())[sp["font"]] += 1
+                        for tok in re.findall(r"\S+", sp["text"]):
+                            votes.setdefault(tok, Counter())[sp["font"]] += 1
+    n = 0
+    for rf in runs:
+        r = rf.getparent().getparent()
+        text = "".join(t.text or "" for t in r.iter(W_T))
+        c = Counter(phrases.get(" ".join(text.split()), {}))
+        if not c:
+            for tok in re.findall(r"\S+", text):
+                c.update(votes.get(tok, {}))
+        if not c:
+            continue
+        rpr = rf.getparent()
+        style = tuple(e is not None and e.get(qn("w:val")) not in ("0", "false")
+                      for e in (rpr.find(qn("w:b")), rpr.find(qn("w:i"))))
+        same = Counter({f: k for f, k in c.items()
+                        if (fonts.resolve(f).bold, fonts.resolve(f).italic) == style})
+        name = (same or c).most_common(1)[0][0]
+        for a in ("ascii", "hAnsi", "eastAsia", "cs"):
+            rf.set(qn("w:" + a), name)      # the PDF name; naturalize maps it to an installed font
+        n += 1
+    if n:
+        doc.save(docx_path)
+    return n

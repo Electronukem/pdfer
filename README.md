@@ -69,8 +69,10 @@ PDFER converts with [pdf2docx](https://github.com/ArtifexSoftware/pdf2docx) and 
 
 - **Scrambled text repair.** Some PDFs (often older Acrobat Distiller files) store text with private character codes and no character map, so every converter outputs gibberish. PDFER identifies each embedded glyph by matching its outline against the same font installed on your PC, and restores the real characters. Your PDF is never modified; a temporary corrected copy is used.
 - **Page-edge text.** Text repeated at the very top or bottom of most pages (licence stamps, "For the exclusive use of…") goes into Word's header and footer instead of overflowing the page.
+- **Hidden text.** Old Distiller files draw invisible runs of spaces inside body paragraphs. pdf2docx drops every text block that touches hidden text, which loses whole paragraphs; PDFER removes only the hidden runs themselves.
 - **Merged columns.** pdf2docx sometimes writes a whole table column as one merged cell, with line breaks between entries, so the entries drift off their rows. Where the PDF shows each entry on its row's line, every row gets its own cell with its own text. Content that really spans rows, like a quote box, is left merged.
-- **Cleanup.** pdf2docx's font names are mapped to installed fonts ("TimesNewRoman,Bold" becomes Times New Roman, bold). Runs with the same formatting are merged. Footnote marks become real superscripts. The body font becomes the Normal style.
+- **Cleanup.** pdf2docx's font names are mapped to installed fonts ("TimesNewRoman,Bold" becomes Times New Roman, bold; Palatino becomes Palatino Linotype). Text pdf2docx leaves without a font name, such as sideways table cells, gets the font the PDF draws it in. Runs with the same formatting are merged. Footnote marks become real superscripts. The body font becomes the Normal style.
+- **Pages that overflow.** Each PDF page stays on one Word page. A sideways table is kept on its page by trimming empty spacer paragraphs around it (Word shortens a page when the footer reaches above the bottom margin), and a second copy of a table's ruling lines that pdf2docx sometimes adds is removed. Tuning pairs each Word page with the PDF page it shows, so one overflowing page doesn't hold up corrections on the pages after it.
 - **Measured tuning.** Over up to 10 passes, measured against Word's rendering:
   - line spacing, paragraph spacing, table row heights, margins and header position are corrected;
   - each paragraph gets the alignment the PDF actually uses (justified or left);
@@ -113,7 +115,7 @@ The report (`*_check\report.html`) shows each page as the PDF, as Word draws the
 ## Limits
 
 - **Scanned PDFs** have no text to convert. Pages come through as images; run OCR first if you need editable text.
-- **Fonts that aren't installed** are replaced by the closest installed font (Helvetica becomes Arial, Times becomes Times New Roman). The report lists each substitution. Letter spacing is adjusted so lines still break in the same places.
+- **Fonts that aren't installed** are replaced by the closest installed font (Helvetica becomes Arial, Times becomes Times New Roman, Palatino becomes Palatino Linotype, Bookman becomes Bookman Old Style). The report lists each substitution. Letter spacing is adjusted so lines still break in the same places.
 - **Old PDFs typeset with different font measurements** (such as 2005 Distiller files) still wrap differently on about 5% of lines, where a 0.3pt letter-spacing change isn't enough. PDFER won't insert manual line breaks, so paragraphs still reflow when you edit them.
 - **pdf2docx table cells it joined itself** (e.g. a name and age written into one cell as "Levinson54") are kept as pdf2docx wrote them.
 - **PDFs not made by Word** (browsers, design tools) can space words in justified lines and place lines slightly differently from Word. Line breaks are matched, but some words can sit 1–2 pt from their original spot.
