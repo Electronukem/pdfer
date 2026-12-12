@@ -16,6 +16,26 @@ The output is built the way a person would build it in Word, so editing it behav
 - **Images and shapes.** Images, rules and boxes stay where they were in the PDF.
 - **File details.** The file looks like a normal Word document: current Word format (no compatibility mode), and your Office user name as author.
 
+## Screenshots
+
+Each pair shows the original PDF next to the converted `.docx` as Microsoft Word draws it. The images come from the samples in `tests/samples`.
+
+**Newsletter:** rounded callout box, table, nested bullets, colored headings.
+
+![Newsletter: original PDF and converted Word document side by side](docs/screenshots/newsletter.png)
+
+**Invoice:** tab-stop columns, shaded header row, rules.
+
+![Invoice: original PDF and converted Word document side by side](docs/screenshots/invoice.png)
+
+**Two-column paper:** a real two-column section with a column break.
+
+![Two-column paper: original PDF and converted Word document side by side](docs/screenshots/columns.png)
+
+**Editing the result:** a sentence typed into the first paragraph reflows the text, pressing Enter after the last bullet adds a bullet, and the edited table cell (Denver, 48,200 to 49,100) keeps its alignment.
+
+![Converted report before and after editing in Word](docs/screenshots/editing.png)
+
 ## Requirements
 
 - Windows with **Microsoft Word** installed. Word is used to check each conversion; without it, files are still converted but not checked.
