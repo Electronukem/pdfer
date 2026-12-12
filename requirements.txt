@@ -1,0 +1,7 @@
+fonttools==4.69.1
+numpy==2.5.5
+pdf2docx==0.5.13
+pillow==13.0.0
+pymupdf==2.2
+python-docx==1.2.0
+pywin32==312

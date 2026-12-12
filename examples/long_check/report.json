@@ -1,0 +1,71 @@
+{
+  "source": "c:\\Projects\\PDFER\\tests\\samples\\long.pdf",
+  "docx": "c:\\Projects\\PDFER\\examples\\long.docx",
+  "verified": true,
+  "mode": "rebuild (natural)",
+  "engine": "rebuild (natural)",
+  "passes": 5,
+  "score": 100.0,
+  "placement_pct": 100.0,
+  "pixel_pct": 100.0,
+  "text_match_pct": 100.0,
+  "pages_source": 2,
+  "pages_word": 2,
+  "missing_words": [],
+  "extra_words": [],
+  "notes": [],
+  "history": [
+    {
+      "mode": "pdf2docx",
+      "pass": 1,
+      "placement": 17.48,
+      "text": 99.23,
+      "pages": "2/2"
+    },
+    {
+      "mode": "pdf2docx",
+      "pass": 2,
+      "placement": 0.0,
+      "text": 99.23,
+      "pages": "4/2"
+    },
+    {
+      "mode": "pdf2docx",
+      "pass": 3,
+      "placement": 0.0,
+      "text": 99.23,
+      "pages": "4/2"
+    },
+    {
+      "mode": "rebuild natural",
+      "pass": 1,
+      "placement": 38.95,
+      "text": 100.0,
+      "pages": "2/2"
+    },
+    {
+      "mode": "rebuild natural",
+      "pass": 2,
+      "placement": 100.0,
+      "text": 100.0,
+      "pages": "2/2"
+    }
+  ],
+  "seconds": 13.6,
+  "per_page": [
+    {
+      "page": 1,
+      "words": 291,
+      "placed": 291,
+      "pixel_pct": 100.0,
+      "max_dy": 0.12
+    },
+    {
+      "page": 2,
+      "words": 487,
+      "placed": 487,
+      "pixel_pct": 100.0,
+      "max_dy": 0.72
+    }
+  ]
+}

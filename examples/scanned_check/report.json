@@ -1,0 +1,52 @@
+{
+  "source": "c:\\Projects\\PDFER\\tests\\samples\\scanned.pdf",
+  "docx": "c:\\Projects\\PDFER\\examples\\scanned.docx",
+  "verified": true,
+  "mode": "pdf2docx",
+  "engine": "pdf2docx",
+  "passes": 2,
+  "score": 100.0,
+  "placement_pct": 100.0,
+  "pixel_pct": 100.0,
+  "text_match_pct": 100.0,
+  "pages_source": 2,
+  "pages_word": 2,
+  "missing_words": [],
+  "extra_words": [],
+  "notes": [
+    "This PDF has no text layer (it looks scanned). Pages were placed as images; run OCR first for editable text."
+  ],
+  "history": [
+    {
+      "mode": "pdf2docx",
+      "pass": 1,
+      "placement": 100.0,
+      "text": 100.0,
+      "pages": "2/2"
+    },
+    {
+      "mode": "rebuild natural",
+      "pass": 1,
+      "placement": 100.0,
+      "text": 100.0,
+      "pages": "2/2"
+    }
+  ],
+  "seconds": 7.5,
+  "per_page": [
+    {
+      "page": 1,
+      "words": 0,
+      "placed": 0,
+      "pixel_pct": 100.0,
+      "max_dy": 0.0
+    },
+    {
+      "page": 2,
+      "words": 0,
+      "placed": 0,
+      "pixel_pct": 100.0,
+      "max_dy": 0.0
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "source": "c:\\Projects\\PDFER\\tests\\samples\\columns.pdf",
+  "docx": "c:\\Projects\\PDFER\\examples\\columns.docx",
+  "verified": true,
+  "mode": "rebuild (natural)",
+  "engine": "rebuild (natural)",
+  "passes": 9,
+  "score": 93.67,
+  "placement_pct": 90.48,
+  "pixel_pct": 91.84,
+  "text_match_pct": 100.0,
+  "pages_source": 1,
+  "pages_word": 1,
+  "missing_words": [],
+  "extra_words": [],
+  "notes": [],
+  "history": [
+    {
+      "mode": "pdf2docx",
+      "pass": 1,
+      "placement": 6.16,
+      "text": 96.64,
+      "pages": "1/1"
+    },
+    {
+      "mode": "pdf2docx",
+      "pass": 2,
+      "placement": 0.0,
+      "text": 80.39,
+      "pages": "1/1"
+    },
+    {
+      "mode": "pdf2docx",
+      "pass": 3,
+      "placement": 0.0,
+      "text": 52.25,
+      "pages": "4/1"
+    },
+    {
+      "mode": "rebuild natural",
+      "pass": 1,
+      "placement": 10.92,
+      "text": 100.0,
+      "pages": "1/1"
+    },
+    {
+      "mode": "rebuild natural",
+      "pass": 2,
+      "placement": 25.49,
+      "text": 100.0,
+      "pages": "1/1"
+    },
+    {
+      "mode": "rebuild natural",
+      "pass": 3,
+      "placement": 24.93,
+      "text": 100.0,
+      "pages": "1/1"
+    },
+    {
+      "mode": "rebuild natural",
+      "pass": 4,
+      "placement": 38.94,
+      "text": 100.0,
+      "pages": "1/1"
+    },
+    {
+      "mode": "rebuild natural",
+      "pass": 5,
+      "placement": 90.48,
+      "text": 100.0,
+      "pages": "1/1"
+    },
+    {
+      "mode": "rebuild natural",
+      "pass": 6,
+      "placement": 68.63,
+      "text": 100.0,
+      "pages": "1/1"
+    }
+  ],
+  "seconds": 13.4,
+  "per_page": [
+    {
+      "page": 1,
+      "words": 357,
+      "placed": 323,
+      "pixel_pct": 91.84,
+      "max_dy": 13.08
+    }
+  ]
+}
